@@ -1984,9 +1984,11 @@ function excelDate(v){
 function num(v){ if (typeof v==='number') return v; if (v==null) return 0; const s=String(v).replace(/[^\d.,\-]/g,''); if(!s) return 0; const n = parseFloat(s.includes(',') && s.lastIndexOf(',')>s.lastIndexOf('.') ? s.replace(/\./g,'').replace(',','.') : s.replace(/,/g,'')); return isFinite(n)?n:0; }
 
 function sheetRows(wb, name){ return XLSX.utils.sheet_to_json(wb.Sheets[name], {header:1, raw:true, defval:null, blankrows:false}); }
+function quotaSheetYear(name){ const m = norm(name).match(/^cuotas?(?:\s+(\d{4}))?$/); return m ? (m[1] ? +m[1] : 0) : null; }
 function parseQuotas(wb, dataSheet){
   for (const name of wb.SheetNames){
-    if (name===dataSheet || norm(name)!=='cuotas') continue;
+    const sy = quotaSheetYear(name);
+    if (name===dataSheet || sy===null) continue;
     const aoa = sheetRows(wb, name);
     for (let h=0; h<Math.min(aoa.length,15); h++){
       const hdr = (aoa[h]||[]).map(norm);
@@ -1997,11 +1999,12 @@ function parseQuotas(wb, dataSheet){
         const a = aoa[i]||[]; const v = String(a[iv]??'').trim();
         if (!v || /^ejemplo/i.test(v)) continue;
         const raw = a[ia]; const amt = (raw==null || String(raw).trim()==='' || /sin/i.test(String(raw))) ? null : num(raw);
-        const y = iy>=0 && a[iy]!=null && String(a[iy]).trim()!=='' ? parseInt(a[iy],10) : null;
+        const y = iy>=0 && a[iy]!=null && String(a[iy]).trim()!=='' ? parseInt(a[iy],10) : (sy || null);
         list.push({y: isFinite(y)?y:null, v, a: amt});
       }
       return {sheet:name, list};
     }
+    return {sheet:name, list:[], badFormat:true};
   }
   return null;
 }
@@ -2059,7 +2062,8 @@ function parseWorkbook(buf){
       const unk = [...new Set(rows.filter(r=>stageInfo(r.e).key.startsWith('otra:')).map(r=>r.e))];
       if (unk.length) warnings.push('Etapas no reconocidas (se muestran en gris y no tienen tarjeta propia): ' + unk.join(', ') + '.');
       const quotas = parseQuotas(wb, name), equiv = parseEquiv(wb, name);
-      if (!quotas) warnings.push('No encontré la hoja Cuotas: el cumplimiento de cuota del reporte se mostrará vacío.');
+      if (!quotas) warnings.push('No encontré la hoja “Cuotas”: la cuota anual, el cumplimiento y el faltante del Reporte de ventas se mostrarán vacíos. Descarga la plantilla (botón “Plantilla”) y llena la hoja Cuotas con las columnas Año, Vendedor y Cuota anual (MXN).');
+      else if (quotas.badFormat) warnings.push(`La hoja “${quotas.sheet}” no tiene el formato de la plantilla, por eso no se leyeron las cuotas. Debe ser una tabla con las columnas Año, Vendedor y Cuota anual (MXN), una fila por vendedor (ver botón “Plantilla”).`);
       else {
         const vset = new Set(rows.map(r=>norm(r.v)));
         const unknown = [...new Set(quotas.list.filter(q=>!vset.has(norm(q.v))).map(q=>q.v))];
